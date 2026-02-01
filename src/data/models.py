@@ -107,6 +107,8 @@ class CompanyNews(BaseModel):
     date: str
     url: str
     sentiment: str | None = None
+    sentiment_score: float | None = None
+    relevance_score: float | None = None
 
 
 class CompanyNewsResponse(BaseModel):
@@ -136,6 +138,39 @@ class CompanyFacts(BaseModel):
 
 class CompanyFactsResponse(BaseModel):
     company_facts: CompanyFacts
+
+
+# Alpha Vantage-specific models for new capabilities
+
+class TechnicalIndicatorPoint(BaseModel):
+    """A single data point from an Alpha Vantage technical indicator."""
+    date: str
+    values: dict[str, float]  # e.g., {"RSI": 58.25} or {"MACD": 1.2, "MACD_Signal": 0.8, "MACD_Hist": 0.4}
+
+
+class EarningsData(BaseModel):
+    """Earnings data from Alpha Vantage."""
+    ticker: str
+    fiscal_date_ending: str
+    reported_eps: float | None = None
+    estimated_eps: float | None = None
+    surprise: float | None = None
+    surprise_percentage: float | None = None
+    reported_date: str | None = None
+
+
+class EconomicIndicatorPoint(BaseModel):
+    """A single data point from an economic indicator."""
+    date: str
+    value: float | None
+
+
+class EconomicIndicator(BaseModel):
+    """Economic indicator data from Alpha Vantage."""
+    name: str
+    interval: str
+    unit: str
+    data: list[EconomicIndicatorPoint]
 
 
 class Position(BaseModel):

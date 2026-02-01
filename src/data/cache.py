@@ -7,6 +7,11 @@ class Cache:
         self._line_items_cache: dict[str, list[dict[str, any]]] = {}
         self._insider_trades_cache: dict[str, list[dict[str, any]]] = {}
         self._company_news_cache: dict[str, list[dict[str, any]]] = {}
+        self._company_overview_cache: dict[str, dict[str, any]] = {}
+        self._financial_statements_cache: dict[str, dict[str, any]] = {}
+        self._technical_indicators_cache: dict[str, list[dict[str, any]]] = {}
+        self._earnings_cache: dict[str, list[dict[str, any]]] = {}
+        self._economic_indicators_cache: dict[str, dict[str, any]] = {}
 
     def _merge_data(self, existing: list[dict] | None, new_data: list[dict], key_field: str) -> list[dict]:
         """Merge existing and new data, avoiding duplicates based on a key field."""
@@ -51,7 +56,7 @@ class Cache:
 
     def set_insider_trades(self, ticker: str, data: list[dict[str, any]]):
         """Append new insider trades to cache."""
-        self._insider_trades_cache[ticker] = self._merge_data(self._insider_trades_cache.get(ticker), data, key_field="filing_date")  # Could also use transaction_date if preferred
+        self._insider_trades_cache[ticker] = self._merge_data(self._insider_trades_cache.get(ticker), data, key_field="filing_date")
 
     def get_company_news(self, ticker: str) -> list[dict[str, any]] | None:
         """Get cached company news if available."""
@@ -60,6 +65,48 @@ class Cache:
     def set_company_news(self, ticker: str, data: list[dict[str, any]]):
         """Append new company news to cache."""
         self._company_news_cache[ticker] = self._merge_data(self._company_news_cache.get(ticker), data, key_field="date")
+
+    # Alpha Vantage-specific caches
+
+    def get_company_overview(self, ticker: str) -> dict[str, any] | None:
+        """Get cached company overview if available."""
+        return self._company_overview_cache.get(ticker)
+
+    def set_company_overview(self, ticker: str, data: dict[str, any]):
+        """Cache company overview data."""
+        self._company_overview_cache[ticker] = data
+
+    def get_financial_statements(self, key: str) -> dict[str, any] | None:
+        """Get cached financial statements if available."""
+        return self._financial_statements_cache.get(key)
+
+    def set_financial_statements(self, key: str, data: dict[str, any]):
+        """Cache financial statements data."""
+        self._financial_statements_cache[key] = data
+
+    def get_technical_indicators(self, key: str) -> list[dict[str, any]] | None:
+        """Get cached technical indicator data if available."""
+        return self._technical_indicators_cache.get(key)
+
+    def set_technical_indicators(self, key: str, data: list[dict[str, any]]):
+        """Cache technical indicator data."""
+        self._technical_indicators_cache[key] = data
+
+    def get_earnings(self, ticker: str) -> list[dict[str, any]] | None:
+        """Get cached earnings data if available."""
+        return self._earnings_cache.get(ticker)
+
+    def set_earnings(self, ticker: str, data: list[dict[str, any]]):
+        """Cache earnings data."""
+        self._earnings_cache[ticker] = data
+
+    def get_economic_indicator(self, key: str) -> dict[str, any] | None:
+        """Get cached economic indicator data if available."""
+        return self._economic_indicators_cache.get(key)
+
+    def set_economic_indicator(self, key: str, data: dict[str, any]):
+        """Cache economic indicator data."""
+        self._economic_indicators_cache[key] = data
 
 
 # Global cache instance

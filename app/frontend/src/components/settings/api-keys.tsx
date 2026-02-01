@@ -15,11 +15,11 @@ interface ApiKey {
 
 const FINANCIAL_API_KEYS: ApiKey[] = [
   {
-    key: 'FINANCIAL_DATASETS_API_KEY',
-    label: 'Financial Datasets API',
+    key: 'ALPHA_VANTAGE_API_KEY',
+    label: 'Alpha Vantage API',
     description: 'For getting financial data to power the hedge fund',
-    url: 'https://financialdatasets.ai/',
-    placeholder: 'your-financial-datasets-api-key'
+    url: 'https://www.alphavantage.co/support/#api-key',
+    placeholder: 'your-alpha-vantage-api-key'
   }
 ];
 

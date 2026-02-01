@@ -8,7 +8,7 @@ import json
 import pandas as pd
 import numpy as np
 
-from src.tools.api import get_prices, prices_to_df
+from src.tools.api import get_prices, prices_to_df, get_technical_indicator
 from src.utils.progress import progress
 
 
@@ -45,7 +45,7 @@ def technical_analyst_agent(state: AgentState, agent_id: str = "technical_analys
     start_date = data["start_date"]
     end_date = data["end_date"]
     tickers = data["tickers"]
-    api_key = get_api_key_from_state(state, "FINANCIAL_DATASETS_API_KEY")
+    api_key = get_api_key_from_state(state, "ALPHA_VANTAGE_API_KEY")
     # Initialize analysis for each ticker
     technical_analysis = {}
 
@@ -82,13 +82,17 @@ def technical_analyst_agent(state: AgentState, agent_id: str = "technical_analys
         progress.update_status(agent_id, ticker, "Statistical analysis")
         stat_arb_signals = calculate_stat_arb_signals(prices_df)
 
+        progress.update_status(agent_id, ticker, "Fetching Alpha Vantage indicators")
+        av_indicator_signals = calculate_av_indicator_signals(ticker, api_key)
+
         # Combine all signals using a weighted ensemble approach
         strategy_weights = {
-            "trend": 0.25,
-            "mean_reversion": 0.20,
-            "momentum": 0.25,
-            "volatility": 0.15,
-            "stat_arb": 0.15,
+            "trend": 0.20,
+            "mean_reversion": 0.15,
+            "momentum": 0.20,
+            "volatility": 0.10,
+            "stat_arb": 0.10,
+            "av_indicators": 0.25,
         }
 
         progress.update_status(agent_id, ticker, "Combining signals")
@@ -99,6 +103,7 @@ def technical_analyst_agent(state: AgentState, agent_id: str = "technical_analys
                 "momentum": momentum_signals,
                 "volatility": volatility_signals,
                 "stat_arb": stat_arb_signals,
+                "av_indicators": av_indicator_signals,
             },
             strategy_weights,
         )
@@ -133,6 +138,11 @@ def technical_analyst_agent(state: AgentState, agent_id: str = "technical_analys
                     "confidence": round(stat_arb_signals["confidence"] * 100),
                     "metrics": normalize_pandas(stat_arb_signals["metrics"]),
                 },
+                "av_indicators": {
+                    "signal": av_indicator_signals["signal"],
+                    "confidence": round(av_indicator_signals["confidence"] * 100),
+                    "metrics": normalize_pandas(av_indicator_signals["metrics"]),
+                },
             },
         }
         progress.update_status(agent_id, ticker, "Done", analysis=json.dumps(technical_analysis, indent=4))
@@ -155,6 +165,86 @@ def technical_analyst_agent(state: AgentState, agent_id: str = "technical_analys
         "messages": state["messages"] + [message],
         "data": data,
     }
+
+
+def calculate_av_indicator_signals(ticker: str, api_key: str = None) -> dict:
+    """
+    Fetch RSI, MACD, and Stochastic from Alpha Vantage's native technical indicator API
+    and produce a combined signal.
+    """
+    metrics = {}
+    signals_list = []
+
+    # --- RSI (14-period) ---
+    try:
+        rsi_data = get_technical_indicator(ticker, "RSI", time_period=14, api_key=api_key)
+        if rsi_data:
+            rsi_value = rsi_data[0].value
+            metrics["rsi_14"] = rsi_value
+            if rsi_value < 30:
+                signals_list.append(("bullish", min((30 - rsi_value) / 20, 1.0)))
+            elif rsi_value > 70:
+                signals_list.append(("bearish", min((rsi_value - 70) / 20, 1.0)))
+            else:
+                signals_list.append(("neutral", 0.3))
+    except Exception:
+        pass
+
+    # --- MACD ---
+    try:
+        macd_data = get_technical_indicator(ticker, "MACD", api_key=api_key)
+        if macd_data and macd_data[0].extras:
+            macd_val = macd_data[0].extras.get("MACD")
+            macd_signal = macd_data[0].extras.get("MACD_Signal")
+            macd_hist = macd_data[0].extras.get("MACD_Hist")
+            if macd_val is not None and macd_signal is not None:
+                metrics["macd"] = macd_val
+                metrics["macd_signal"] = macd_signal
+                metrics["macd_histogram"] = macd_hist
+                if macd_val > macd_signal:
+                    signals_list.append(("bullish", min(abs(macd_val - macd_signal) * 10, 1.0)))
+                elif macd_val < macd_signal:
+                    signals_list.append(("bearish", min(abs(macd_val - macd_signal) * 10, 1.0)))
+                else:
+                    signals_list.append(("neutral", 0.3))
+    except Exception:
+        pass
+
+    # --- Stochastic (STOCH) ---
+    try:
+        stoch_data = get_technical_indicator(ticker, "STOCH", api_key=api_key)
+        if stoch_data and stoch_data[0].extras:
+            slow_k = stoch_data[0].extras.get("SlowK")
+            slow_d = stoch_data[0].extras.get("SlowD")
+            if slow_k is not None:
+                metrics["stoch_k"] = slow_k
+                metrics["stoch_d"] = slow_d
+                if slow_k < 20:
+                    signals_list.append(("bullish", min((20 - slow_k) / 15, 1.0)))
+                elif slow_k > 80:
+                    signals_list.append(("bearish", min((slow_k - 80) / 15, 1.0)))
+                else:
+                    signals_list.append(("neutral", 0.3))
+    except Exception:
+        pass
+
+    if not signals_list:
+        return {"signal": "neutral", "confidence": 0.3, "metrics": metrics}
+
+    # Aggregate signals
+    signal_values = {"bullish": 1, "neutral": 0, "bearish": -1}
+    total_score = sum(signal_values[s] * c for s, c in signals_list)
+    total_weight = sum(c for _, c in signals_list)
+    avg_score = total_score / total_weight if total_weight > 0 else 0
+
+    if avg_score > 0.2:
+        signal = "bullish"
+    elif avg_score < -0.2:
+        signal = "bearish"
+    else:
+        signal = "neutral"
+
+    return {"signal": signal, "confidence": min(abs(avg_score), 1.0), "metrics": metrics}
 
 
 def calculate_trend_signals(prices_df):
