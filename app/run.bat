@@ -153,7 +153,7 @@ if not exist "..\.env" (
         echo %WARNING% Please edit ..\.env to add your API keys:
         echo %WARNING%   - OPENAI_API_KEY=your-openai-api-key
         echo %WARNING%   - GROQ_API_KEY=your-groq-api-key
-        echo %WARNING%   - FINANCIAL_DATASETS_API_KEY=your-financial-datasets-api-key
+        echo %WARNING%   - ALPHA_VANTAGE_API_KEY=your-alpha-vantage-api-key
         echo.
     ) else (
         echo %ERROR% No .env or .env.example file found in the root directory.

@@ -14,7 +14,7 @@ def sentiment_analyst_agent(state: AgentState, agent_id: str = "sentiment_analys
     data = state.get("data", {})
     end_date = data.get("end_date")
     tickers = data.get("tickers")
-    api_key = get_api_key_from_state(state, "FINANCIAL_DATASETS_API_KEY")
+    api_key = get_api_key_from_state(state, "ALPHA_VANTAGE_API_KEY")
     # Initialize sentiment analysis for each ticker
     sentiment_analysis = {}
 
@@ -37,20 +37,51 @@ def sentiment_analyst_agent(state: AgentState, agent_id: str = "sentiment_analys
 
         progress.update_status(agent_id, ticker, "Fetching company news")
 
-        # Get the company news
+        # Get the company news (Alpha Vantage NEWS_SENTIMENT provides sentiment_score and relevance_score)
         company_news = get_company_news(ticker, end_date, limit=100, api_key=api_key)
 
         # Get the sentiment from the company news
         sentiment = pd.Series([n.sentiment for n in company_news]).dropna()
-        news_signals = np.where(sentiment == "negative", "bearish", 
+        news_signals = np.where(sentiment == "negative", "bearish",
                               np.where(sentiment == "positive", "bullish", "neutral")).tolist()
-        
+
+        # Alpha Vantage sentiment score analysis (-1.0 to 1.0, relevance-weighted)
+        av_sentiment_scores = []
+        av_relevance_scores = []
+        for n in company_news:
+            if n.sentiment_score is not None:
+                relevance = n.relevance_score if n.relevance_score is not None else 0.5
+                av_sentiment_scores.append(n.sentiment_score)
+                av_relevance_scores.append(relevance)
+
+        # Compute relevance-weighted average sentiment score
+        avg_av_sentiment = 0.0
+        av_sentiment_signal = "neutral"
+        av_sentiment_confidence = 0.0
+        if av_sentiment_scores:
+            total_relevance = sum(av_relevance_scores)
+            if total_relevance > 0:
+                avg_av_sentiment = sum(s * r for s, r in zip(av_sentiment_scores, av_relevance_scores)) / total_relevance
+            else:
+                avg_av_sentiment = sum(av_sentiment_scores) / len(av_sentiment_scores)
+            # Map AV score (-1 to 1) to signal
+            if avg_av_sentiment > 0.1:
+                av_sentiment_signal = "bullish"
+                av_sentiment_confidence = min(abs(avg_av_sentiment) * 100, 100)
+            elif avg_av_sentiment < -0.1:
+                av_sentiment_signal = "bearish"
+                av_sentiment_confidence = min(abs(avg_av_sentiment) * 100, 100)
+            else:
+                av_sentiment_signal = "neutral"
+                av_sentiment_confidence = 30.0
+
         progress.update_status(agent_id, ticker, "Combining signals")
-        # Combine signals from both sources with weights
-        insider_weight = 0.3
-        news_weight = 0.7
-        
-        # Calculate weighted signal counts
+        # Combine signals from three sources with weights
+        insider_weight = 0.25
+        news_weight = 0.35
+        av_score_weight = 0.40  # Alpha Vantage quantitative sentiment gets highest weight
+
+        # Calculate weighted signal counts (for categorical insider/news signals)
         bullish_signals = (
             insider_signals.count("bullish") * insider_weight +
             news_signals.count("bullish") * news_weight
@@ -60,36 +91,46 @@ def sentiment_analyst_agent(state: AgentState, agent_id: str = "sentiment_analys
             news_signals.count("bearish") * news_weight
         )
 
-        if bullish_signals > bearish_signals:
+        # Incorporate AV quantitative sentiment score into signal determination
+        total_weighted_signals = len(insider_signals) * insider_weight + len(news_signals) * news_weight
+        if total_weighted_signals > 0:
+            categorical_score = (bullish_signals - bearish_signals) / total_weighted_signals
+        else:
+            categorical_score = 0.0
+
+        # Blend categorical and quantitative sentiment
+        if av_sentiment_scores:
+            blended_score = categorical_score * (1 - av_score_weight) + avg_av_sentiment * av_score_weight
+        else:
+            blended_score = categorical_score
+
+        if blended_score > 0.05:
             overall_signal = "bullish"
-        elif bearish_signals > bullish_signals:
+        elif blended_score < -0.05:
             overall_signal = "bearish"
         else:
             overall_signal = "neutral"
 
-        # Calculate confidence level based on the weighted proportion
-        total_weighted_signals = len(insider_signals) * insider_weight + len(news_signals) * news_weight
-        confidence = 0  # Default confidence when there are no signals
-        if total_weighted_signals > 0:
-            confidence = round((max(bullish_signals, bearish_signals) / total_weighted_signals) * 100, 2)
-        
-        # Create structured reasoning similar to technical analysis
+        # Calculate confidence level
+        confidence = round(min(abs(blended_score) * 100, 100), 2)
+
+        # Create structured reasoning
+        insider_bullish_count = insider_signals.count("bullish")
+        insider_bearish_count = insider_signals.count("bearish")
         reasoning = {
             "insider_trading": {
-                "signal": "bullish" if insider_signals.count("bullish") > insider_signals.count("bearish") else 
-                         "bearish" if insider_signals.count("bearish") > insider_signals.count("bullish") else "neutral",
-                "confidence": round((max(insider_signals.count("bullish"), insider_signals.count("bearish")) / max(len(insider_signals), 1)) * 100),
+                "signal": "bullish" if insider_bullish_count > insider_bearish_count else
+                         "bearish" if insider_bearish_count > insider_bullish_count else "neutral",
+                "confidence": round((max(insider_bullish_count, insider_bearish_count) / max(len(insider_signals), 1)) * 100),
                 "metrics": {
                     "total_trades": len(insider_signals),
-                    "bullish_trades": insider_signals.count("bullish"),
-                    "bearish_trades": insider_signals.count("bearish"),
+                    "bullish_trades": insider_bullish_count,
+                    "bearish_trades": insider_bearish_count,
                     "weight": insider_weight,
-                    "weighted_bullish": round(insider_signals.count("bullish") * insider_weight, 1),
-                    "weighted_bearish": round(insider_signals.count("bearish") * insider_weight, 1),
                 }
             },
             "news_sentiment": {
-                "signal": "bullish" if news_signals.count("bullish") > news_signals.count("bearish") else 
+                "signal": "bullish" if news_signals.count("bullish") > news_signals.count("bearish") else
                          "bearish" if news_signals.count("bearish") > news_signals.count("bullish") else "neutral",
                 "confidence": round((max(news_signals.count("bullish"), news_signals.count("bearish")) / max(len(news_signals), 1)) * 100),
                 "metrics": {
@@ -98,14 +139,22 @@ def sentiment_analyst_agent(state: AgentState, agent_id: str = "sentiment_analys
                     "bearish_articles": news_signals.count("bearish"),
                     "neutral_articles": news_signals.count("neutral"),
                     "weight": news_weight,
-                    "weighted_bullish": round(news_signals.count("bullish") * news_weight, 1),
-                    "weighted_bearish": round(news_signals.count("bearish") * news_weight, 1),
+                }
+            },
+            "av_sentiment_scores": {
+                "signal": av_sentiment_signal,
+                "confidence": round(av_sentiment_confidence),
+                "metrics": {
+                    "avg_sentiment_score": round(avg_av_sentiment, 4),
+                    "articles_with_scores": len(av_sentiment_scores),
+                    "avg_relevance": round(sum(av_relevance_scores) / max(len(av_relevance_scores), 1), 4),
+                    "weight": av_score_weight,
                 }
             },
             "combined_analysis": {
-                "total_weighted_bullish": round(bullish_signals, 1),
-                "total_weighted_bearish": round(bearish_signals, 1),
-                "signal_determination": f"{'Bullish' if bullish_signals > bearish_signals else 'Bearish' if bearish_signals > bullish_signals else 'Neutral'} based on weighted signal comparison"
+                "blended_score": round(blended_score, 4),
+                "categorical_score": round(categorical_score, 4),
+                "signal_determination": f"{'Bullish' if blended_score > 0.05 else 'Bearish' if blended_score < -0.05 else 'Neutral'} based on blended categorical + AV quantitative sentiment"
             }
         }
 

@@ -19,6 +19,7 @@ from src.agents.rakesh_jhunjhunwala import rakesh_jhunjhunwala_agent
 from src.agents.mohnish_pabrai import mohnish_pabrai_agent
 from src.agents.news_sentiment import news_sentiment_agent
 from src.agents.growth_agent import growth_analyst_agent
+from src.agents.macro_economic import macro_economic_agent
 
 # Define analyst configuration - single source of truth
 ANALYST_CONFIG = {
@@ -165,6 +166,14 @@ ANALYST_CONFIG = {
         "agent_func": valuation_analyst_agent,
         "type": "analyst",
         "order": 16,
+    },
+    "macro_economic_analyst": {
+        "display_name": "Macro-Economic Analyst",
+        "description": "Macro & Economic Data Specialist",
+        "investing_style": "Evaluates macroeconomic conditions (GDP, inflation, unemployment, interest rates, yield curve) and earnings surprises to assess the broader market environment and its impact on individual stocks.",
+        "agent_func": macro_economic_agent,
+        "type": "analyst",
+        "order": 17,
     },
 }
 
